@@ -4701,10 +4701,27 @@ function reviewPlanList(){
   arr.sort(function(a, b){ return (a.rv.next || 0) - (b.rv.next || 0); });   /* 逾期越久越靠前 */
   return (S.revGoal > 0) ? arr.slice(0, Math.max(1, S.revGoal)) : arr;
 }
+function allDueWords(){
+  var de = dayEnd();
+  var arr = S.words.filter(function(x){ return x.rv && x.rv.next && x.rv.next <= de; });
+  arr.sort(function(a, b){ return (a.rv.next || 0) - (b.rv.next || 0); });
+  return arr;
+}
+function todayRvWords(){
+  var k = dayKey(new Date());
+  var m = (S.rvDay && S.rvDay[k]) || [];
+  if(!m.length) return [];
+  var set = {};
+  for(var i = 0; i < m.length; i++){ set[m[i]] = 1; }
+  var out = [];
+  for(var j = 0; j < S.words.length; j++){ if(set[S.words[j].w]) out.push(S.words[j]); }
+  return out;
+}
 function copyTodayWords(){
-  var arr = reviewPlanList();
+  var arr = todayRvWords();
+  if(!arr.length) arr = allDueWords();
   if(!arr.length){
-    arr = S.words.filter(function(x){ return x.learn === 'learning' || (x.rv && x.rv.reps); }).slice(0, 30);
+    arr = S.words.filter(function(x){ return x.learn === 'learning' || (x.rv && x.rv.reps); });
   }
   if(!arr.length){ toast('还没有复习词——先去学几个词吧', 2400); return; }
   var lines = arr.map(function(x){ return x.w + ' — ' + (x.m || ''); });
@@ -5425,9 +5442,9 @@ function renderStats(){
     h += '<div class="statcard"><div class="card-t">Anki 参数（进阶，改完立即生效）</div>'
        + '<div style="font-size:calc(19*var(--S));color:#888;line-height:1.6;">对齐 Anki 的 learning steps 与上限；不懂就保持默认。</div>'
        + _row('新卡答错等多久（分钟）', 'stepAgain', 1, 1, 240)
-       + _row('复习卡答错等多久（分钟）', 'stepRelearn', 10, 1, 240)
+       + _row('复习卡答错等多久（分钟）', 'stepRelearn', 3, 1, 240)
        + _row('答「模糊」等多久（分钟）', 'stepHard', 10, 1, 240)
-       + _row('本轮最多重来（次）', 'rlMax', 2, 0, 9)
+       + _row('本轮最多重来（次）', 'rlMax', 9, 0, 9)
        + _row('最长间隔上限（天）', 'maxIvl', 365, 1, 3650)
        + _row('水蛭阈值（忘记几次算水蛭）', 'leechTh', 8, 1, 50)
        + '<div class="strow" style="margin-top:calc(14*var(--S));"><span>记忆曲线校准系数</span><b>' + (S.calib == null ? '1（未校准）' : S.calib) + '</b></div>'
@@ -6867,6 +6884,15 @@ function reviewAns(grade){
   if(!q.length) return;
   grade = Math.max(1, Math.min(4, Math.round(grade || 1)));
   var w = q.shift();
+  /* ★ 记录「今天实际复习过的词」（复制今日单词只认这个） */
+  try{
+    var _dk = dayKey(new Date());
+    S.rvDay = S.rvDay || {};
+    if(!S.rvDay[_dk]) S.rvDay[_dk] = [];
+    if(S.rvDay[_dk].indexOf(w) < 0) S.rvDay[_dk].push(w);
+    var _ks = Object.keys(S.rvDay).sort();
+    while(_ks.length > 14){ delete S.rvDay[_ks.shift()]; }
+  }catch(e){}
   var x = S.words.filter(function(o){ return o.w === w; })[0];
   var viewed = !!S.rvViewed;
   var eff = grade;

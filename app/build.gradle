@@ -8,8 +8,8 @@ android {
         applicationId 'com.dingxiao.jiugongge'
         minSdk 24
         targetSdk 34
-        versionCode 20
-        versionName "v9.23"
+        versionCode 21
+        versionName "v9.24"
     }
     signingConfigs {
         fix {
