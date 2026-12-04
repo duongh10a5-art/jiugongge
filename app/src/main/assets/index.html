@@ -6659,7 +6659,8 @@ function buildReviewQueue(){
       if(x.rv.next <= dayEnd()) due.push(x.w);     /* ★ 按天：今天该复习的全进队列 */
       return;
     }
-    if(!x.learn && !(x.rv && x.rv.reps)) pool.push(x.w);   /* ★ 从没学过 → 新卡池 */
+    var _isNewW = (!x.learn || x.learn === 'unlearned');    /* ★ v9.21修复：learn='unlearned' 也是没学过 */
+    if(_isNewW && !(x.rv && x.rv.reps)) pool.push(x.w);   /* ★ 从没学过 → 新卡池 */
   });
   var T = (S.log || {})[dayKey()] || {};
   var newGoal = (S.newGoal == null) ? 20 : S.newGoal;
@@ -6714,7 +6715,7 @@ function rvRelearn(w){
   if(!S.rvQueue) S.rvQueue = [];
   if(!S.rvCnt) S.rvCnt = {};
   var n = (S.rvCnt[w] || 0);
-  var LIM = (S.rlMax == null) ? 2 : S.rlMax;      /* 本轮最多重来次数 */
+  var LIM = (S.rlMax == null) ? 9 : (S.rlMax <= 0 ? 99 : S.rlMax);   /* ★ v9.22：默认滚到答对为止 */
   if(n < LIM && S.rvQueue.length){
     S.rvQueue.push(w);                            /* ★ 压到队尾 */
   }else{
@@ -6727,6 +6728,18 @@ function rvPickNext(){
   var q = S.rvQueue || [];
   if(!q.length) return false;
   var now = Date.now(), guard = q.length * 2;
+  /* ★ v9.22：本轮答错过的卡，学习步骤一到就提到队首，不再排到整轮最后 */
+  if(S.rvCnt){
+    for(var _i = 1; _i < q.length; _i++){
+      var _wi = q[_i];
+      if(!S.rvCnt[_wi]) continue;
+      var _xi = S.words.filter(function(o){ return o.w === _wi; })[0];
+      if(_xi && _xi.rv && _xi.rv.due && _xi.rv.due <= now){
+        q.unshift(q.splice(_i, 1)[0]);
+        return true;
+      }
+    }
+  }
   while(guard-- > 0 && q.length){
     var w = q[0];
     var x = S.words.filter(function(o){ return o.w === w; })[0];
@@ -6783,7 +6796,7 @@ function rvPrevSet(sel){
   var _tip;
   if(sel === 1){
     _tip = '😵「' + p.w + '」已打回队列，稍后再考'
-         + (_st > 0 && x.rv ? '（稳定度 ' + _st.toFixed(1) + ' → ' + x.rv.S.toFixed(1) + '）' : '（' + (S.stepRelearn || 10) + ' 分钟后到期）');
+         + (_st > 0 && x.rv ? '（稳定度 ' + _st.toFixed(1) + ' → ' + x.rv.S.toFixed(1) + '）' : '（' + (S.stepRelearn || 3) + ' 分钟后到期）');
   }else{
     _tip = '🤔「' + p.w + '」记为模糊，间隔缩短'
          + (x && x.rv ? '（下次 ' + x.rv.ivl + ' 天）' : '');
@@ -6869,7 +6882,7 @@ function reviewAns(grade){
     if(x){
       var _isLrn = (wasNew || x.learn === 'learning');
       /* ★ v3 learning steps：新卡错 → 1 分钟；复习卡错 → 10 分钟重学 */
-      var _againMin = _isLrn ? (S.stepAgain || 1) : (S.stepRelearn || 10);
+      var _againMin = _isLrn ? (S.stepAgain || 1) : (S.stepRelearn || 3);
       x.learn = _isLrn ? 'learning' : 'relearning';
       ankiGrade(x, 'again');
       if(x.rv){ x.rv.due = Date.now() + _againMin * 60000; x.rv.next = x.rv.due; }
@@ -6918,7 +6931,7 @@ function rvFinish(){
   save();
   var _df = (S.rvDefer || []).length;
   toast('🎉 本轮复习完成！😀 ' + g + ' · 🤔 ' + hd + ' · 😵 ' + b + (ez ? ' · ⚡ ' + ez : '')
-        + (_df ? '\n另有 ' + _df + ' 个词 ' + (S.stepRelearn || 10) + ' 分钟后可再考（点「开始复习」即可）' : ''), 3800);
+        + (_df ? '\n另有 ' + _df + ' 个词 ' + (S.stepRelearn || 3) + ' 分钟后可再考（点「开始复习」即可）' : ''), 3800);
   S.rvDefer = [];
   setTimeout(function(){ go('home'); }, 900);
 }
@@ -9251,6 +9264,22 @@ function autoPullOnce(){
     }
   }).catch(function(){});
 }
+
+/* ---------- v9.21：从 URL 注入同步配置（iPad 桌面书签免输入） ---------- */
+(function(){
+  try{
+    var h = String(location.hash || '');
+    if(!h || h.length < 3) return;
+    var mt = /(?:^|[#&])t=([^&]+)/.exec(h);
+    var mg = /(?:^|[#&])g=([^&]+)/.exec(h);
+    if(!mt && !mg) return;
+    var c0 = conf();
+    if(mt) c0.token = decodeURIComponent(mt[1]);
+    if(mg) c0.gistId = decodeURIComponent(mg[1]);
+    c0.auto = true;
+    setConf(c0);
+  }catch(e){}
+})();
 
 /* ---------- 导出到全局 ---------- */
 window.openSync = openSync;
