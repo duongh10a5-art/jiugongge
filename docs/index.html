@@ -420,7 +420,7 @@ button,.btn,.wcard,.cutrow,.ball,.row,.vrow{touch-action:manipulation;}
 .daily-lv{display:inline-block;padding:calc(4*var(--S)) calc(14*var(--S));border-radius:calc(12*var(--S));margin-left:calc(12*var(--S));font-size:calc(22*var(--S));}
 </style>
 </head>
-<body>
+<body><div id="verTag" style="position:fixed;right:6px;bottom:1px;font-size:11px;line-height:1;color:rgba(0,0,0,.22);z-index:0;pointer-events:none;">v9.20</div>
 <div id="app">
 
   <!-- 顶部窗口栏（录像里有；真机 App 模式隐藏） -->
@@ -522,7 +522,7 @@ button,.btn,.wcard,.cutrow,.ball,.row,.vrow{touch-action:manipulation;}
       </div>
     </div>
     <div class="bottombar gap">
-      <button class="btn block" style="background:#0FA5A2;" onclick="toast('21天抗遗忘（待实现 S8）')">21天抗遗忘</button>
+      <button class="btn block" style="background:#0FA5A2;" onclick="goStatsCurve()">📈 21天抗遗忘曲线</button>
       <button class="btn block orange" onclick="go('grid')">开始识记</button>
     </div>
   </section>
@@ -544,7 +544,7 @@ button,.btn,.wcard,.cutrow,.ball,.row,.vrow{touch-action:manipulation;}
       </div>
     </div>
     <div class="bottombar">
-      <button class="btn block" onclick="toast('开始复习（待实现 S8）')">开始复习</button>
+      <button class="btn block" onclick="startReview()">开始复习</button>
     </div>
   </section>
 
@@ -724,7 +724,19 @@ button,.btn,.wcard,.cutrow,.ball,.row,.vrow{touch-action:manipulation;}
     <div id="vocabList"></div>
     <div class="acts">
       <button class="btn" onclick="confirmVocab()">确认</button>
+      <button class="btn" style="background:#7C6AE8;" onclick="mergeOpen()">🔗 合并词库</button>
       <button class="btn orange" onclick="hideMask('m-vocab')">取消</button>
+    </div>
+  </div>
+</div>
+<div class="mask hide" id="m-merge">
+  <div class="modal">
+    <h3>合并词库</h3>
+    <div id="mergeSrcBox"></div>
+    <input id="mergeName" type="text" placeholder="新词库名字（不填就自动起一个）" style="width:100%;margin-top:calc(14*var(--S));padding:calc(12*var(--S));border:1px solid #DDD;border-radius:calc(10*var(--S));font-size:calc(22*var(--S));box-sizing:border-box;">
+    <div class="acts">
+      <button class="btn" onclick="mergeDo()">开始合并</button>
+      <button class="btn orange" onclick="hideMask('m-merge')">取消</button>
     </div>
   </div>
 </div>
@@ -743,6 +755,9 @@ button,.btn,.wcard,.cutrow,.ball,.row,.vrow{touch-action:manipulation;}
       <input type="checkbox" id="ankiMergeChk" style="width:calc(26*var(--S));height:calc(26*var(--S));" onchange="S.ankiMerge = this.checked ? 1 : 0; save();" checked>
       与已有进度「合并」（同一个词两边都背过 → 按复习次数加权平均，不丢任何一个包的进度）
     </label>
+    <div style="margin-top:calc(14*var(--S));font-size:calc(21*var(--S));color:#666;">导入成哪个卡包：</div>
+    <input id="ankiBookName" type="text" placeholder="默认用文件名（例如：四级乱序.apkg → 四级乱序）" style="width:100%;margin-top:calc(8*var(--S));padding:calc(12*var(--S));border:1px solid #DDD;border-radius:calc(10*var(--S));font-size:calc(22*var(--S));box-sizing:border-box;">
+    <div style="font-size:calc(18*var(--S));color:#AAA;margin-top:calc(6*var(--S));line-height:1.5;">两个不同的包 → 请让这里名字不同，它们就会各自成为一个卡包，之后能在「学习统计 → 我的卡包」里合并。</div>
     <div id="ankiPreview" style="margin-top:calc(14*var(--S));font-size:calc(22*var(--S));color:var(--c-text2);">还没有选择文件</div>
     <div class="acts">
       <button class="btn" onclick="ankiPickFile()">选择文件</button>
@@ -3717,7 +3732,7 @@ var S = {
   batchDay: '',                     // 批次锁定日期
   rlog: [],                         // 复习日志（真实遗忘曲线数据点）
   newGoal: 20,                      // 每日新学上限
-  revGoal: 100,                     // 每日复习上限
+  revGoal: 0,                       // 每日复习上限（0 = 不限，跟着到期走）
   retain: 0.9,                      // 目标保留率（越高复习越勤）
   gkSel: null,                      // ★语法训练：选中的语法点
   gkQuiz: null,                     // ★语法训练：当前答题会话
@@ -3747,7 +3762,7 @@ function ensureState(){
   if(S.round == null) S.round = 0;
   if(S.page == null) S.page = 0;
   if(S.newGoal == null) S.newGoal = 20;
-  if(S.revGoal == null) S.revGoal = 100;
+  if(S.revGoal == null) S.revGoal = 0;
   if(S.retain == null) S.retain = 0.9;
   if(!S.postStat) S.postStat = { total:0, wrong:0, acc:100 };
   if(!S.cutStat) S.cutStat = { pending:0, yes:0, no:0 };
@@ -4467,6 +4482,10 @@ function countUnk(){
 /* ==================================================
    学习统计（全部本地数据，离线可用）
    ================================================== */
+/* v9.20: due by day, same as Anki */
+function dayEnd(){
+  var d = new Date(); d.setHours(23, 59, 59, 999); return d.getTime();
+}
 function dayKey(dt){
   dt = dt || new Date();
   /* ★ v3：凌晨 4 点才算新的一天（Anki 默认 day cutoff=4） */
@@ -4497,7 +4516,7 @@ function statsData(){
     if(x.learn === 'learned' || x.pre === 'known'){
       grad++;
       if(x.learn === 'learning') learningN++;
-      else if(x.rv && x.rv.next && x.rv.next <= Date.now()) dueN++;
+      else if(x.rv && x.rv.next && x.rv.next <= dayEnd()) dueN++;
       else if(x.rv && x.rv.reps === 0 && (x.rv.lapses || 0) > 0) learningN++;
     }
     else if(hasRv) learning++;
@@ -4677,16 +4696,10 @@ function realPoints(){
 }
 /* ★ 今日复习词（给 AI 写文章用） */
 function reviewPlanList(){
-  var now = Date.now();
-  var arr = S.words.filter(function(x){ return x.rv && x.rv.next && x.rv.next <= now; });
-  /* ★ v9.13：按熟练度排 —— 忘得多、稳定性低、逾期久的排前面 */
-  arr.sort(function(a, b){
-    var ra = a.rv || {}, rb = b.rv || {};
-    if((rb.lapses || 0) !== (ra.lapses || 0)) return (rb.lapses || 0) - (ra.lapses || 0);
-    if((ra.S || 0) !== (rb.S || 0)) return (ra.S || 0) - (rb.S || 0);
-    return (ra.next || 0) - (rb.next || 0);
-  });
-  return arr.slice(0, Math.max(1, S.revGoal || 100));
+  var de = dayEnd();                              /* ★ v9.20 按天 */
+  var arr = S.words.filter(function(x){ return x.rv && x.rv.next && x.rv.next <= de; });
+  arr.sort(function(a, b){ return (a.rv.next || 0) - (b.rv.next || 0); });   /* 逾期越久越靠前 */
+  return (S.revGoal > 0) ? arr.slice(0, Math.max(1, S.revGoal)) : arr;
 }
 function copyTodayWords(){
   var arr = reviewPlanList();
@@ -5086,7 +5099,7 @@ function setGoal(kind, v){
   else S.revGoal = v;
   save();
   var el = (kind === 'new') ? $('newGoalVal') : (kind === 'ret') ? $('retainVal') : $('revGoalVal');
-  if(el) el.textContent = (kind === 'ret') ? (v + '%') : v;
+  if(el) el.textContent = (kind === 'ret') ? (v + '%') : ((kind === 'rev' && !v) ? '不限' : v);
   var num = (kind === 'new') ? $('newGoalNum') : (kind === 'rev') ? $('revGoalNum') : null;
   if(num && String(num.value) !== String(v)) num.value = v;
 }
@@ -5221,15 +5234,42 @@ function renderStats(){
     + statsTabBtn('curve', '遗忘曲线') + statsTabBtn('learn', '学习情况') + statsTabBtn('persist', '记忆持久度') + '</div>';
   /* ★ v9.8.2：今日额度胶囊（3 个 Tab 都能直接改，不用先切到「学习情况」） */
   var _gn = (S.newGoal == null) ? 20 : S.newGoal;
-  var _gr = (S.revGoal == null) ? 100 : S.revGoal;
+  var _gr = (S.revGoal == null) ? 0 : S.revGoal;
   var _inSt = 'width:calc(120*var(--S));font-size:calc(21*var(--S));padding:calc(6*var(--S)) calc(8*var(--S));border:1px solid #DDD;border-radius:calc(10*var(--S));box-sizing:border-box;text-align:center;';
   h += '<div class="statcard"><div class="card-t">今日额度（随时可改）</div>'
      + '<div style="display:flex;align-items:center;gap:calc(10*var(--S));flex-wrap:wrap;font-size:calc(21*var(--S));color:#666;">'
      +   '新词 <input id="newGoalNum" type="number" min="0" max="500" value="' + _gn + '" onchange="setGoal(\'new\', this.value)" style="' + _inSt + '"> 个/天'
-     +   ' &nbsp;复习 <input id="revGoalNum" type="number" min="0" max="999" value="' + _gr + '" onchange="setGoal(\'rev\', this.value)" style="' + _inSt + '"> 个/天'
+     +   ' &nbsp;复习 <input id="revGoalNum" type="number" min="0" max="999" value="' + _gr + '" onchange="setGoal(\'rev\', this.value)" style="' + _inSt + '"> 个/天（0 = 不限）'
      + '</div>'
-     + '<div style="font-size:calc(18*var(--S));color:#AAA;margin-top:calc(8*var(--S));line-height:1.5;">改完立刻生效：下次点「开始复习」就按新额度抽词；新词是从「从没学过的」里随机抽的。</div>'
+     + '<div style="font-size:calc(18*var(--S));color:#AAA;margin-top:calc(8*var(--S));line-height:1.5;">复习默认 0 = 不限：今天到期多少做多少，跟 Anki 一样自动排。想限量就填个数字。新词从「没学过的」里随机抽。</div>'
      + '</div>';
+  /* ★ v8.8 学习统计页：卡包列表 + 合并入口（用户是从这个页面找合并的） */
+  (function(){
+    function _esc(x){ return String(x == null ? '' : x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+    var _bk = [];
+    if(S.vocab) _bk.push(S.vocab);
+    (S.ankiBooks || []).forEach(function(n){ if(n && _bk.indexOf(n) < 0) _bk.push(n); });
+    var _rows = '';
+    _bk.forEach(function(n){
+      var cnt = 0;
+      try { var a = _loadBook(n); cnt = (a && a.length) || 0; } catch(e){}
+      var isCur = (n === S.vocab);
+      _rows += '<div style="display:flex;justify-content:space-between;align-items:center;padding:calc(11*var(--S)) 0;border-bottom:1px solid #F2F2F2;font-size:calc(21*var(--S));">'
+        + '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:' + (isCur ? 'var(--c-primary)' : '#333') + ';">' + (isCur ? '★ ' : '') + _esc(n) + '</span>'
+        + '<span style="color:#999;margin-left:calc(12*var(--S));flex:none;">' + cnt + ' 词</span>'
+        + (_isAnkiBook(n)
+            ? '<span onclick="delBook(\'' + String(n).replace(/'/g, '') + '\')" style="margin-left:calc(14*var(--S));flex:none;color:#E05A5A;font-size:calc(22*var(--S));padding:calc(2*var(--S)) calc(8*var(--S));border:1px solid #F3C9C9;border-radius:calc(8*var(--S));">🗑</span>'
+            : '')
+        + '</div>';
+    });
+    h += '<div class="statcard"><div class="card-t">我的卡包（' + _bk.length + ' 个）</div>'
+      + (_bk.length ? _rows : '<div style="color:#AAA;font-size:calc(20*var(--S));">还没有卡包</div>')
+      + (_bk.length >= 2
+          ? '<button class="btn block" style="background:#7C6AE8;margin-top:calc(16*var(--S));" onclick="mergeOpen()">🔗 合并两个卡包</button>'
+            + '<div style="font-size:calc(18*var(--S));color:#AAA;margin-top:calc(8*var(--S));line-height:1.55;">把勾选的几个卡包合成一个<span style="color:#7C6AE8;">新卡包</span>：同名单词自动去重，背得深的那个进度留下。原来那几个卡包都不会被删，随时能切回去。</div>'
+          : '<div style="font-size:calc(18*var(--S));color:#AAA;margin-top:calc(6*var(--S));">导入两个以上卡包后，这里会出现「合并」按钮。</div>')
+      + '</div>';
+  })();
   if(stTab === 'curve'){
     h += '<div style="background:#fff;padding:calc(6*var(--S)) calc(6*var(--S)) calc(10*var(--S));margin:0 calc(-24*var(--S));">' + curveSvg() + '</div>';
     box.innerHTML = h; return;
@@ -5340,12 +5380,30 @@ function renderStats(){
 
   /* ⑧ 词表导入 */
   /* ★ 复习计划（可调） + 复制今日复习词给 AI 写文章 */
+  /* ★ v9.20 诊断：词表数 / 有进度 / 今天到期 / 逾期 / 7天内 —— 用于和 Anki 对数 */
+  var _dupN = (function(){ var m = {}, c = 0; (S.words || []).forEach(function(x){ if(!x || !x.w) return; var k = String(x.w).toLowerCase(); if(m[k]) c++; else m[k] = 1; }); return c; })();
+  var _dgN = 0, _dgRv = 0, _dgDue = 0, _dgOver = 0, _dgSoon = 0;
+  var _dgEnd = dayEnd(), _dg0 = new Date();
+  _dg0.setHours(0, 0, 0, 0);
+  var _dgStart = _dg0.getTime();
+  S.words.forEach(function(x){
+    if(!x || !x.w) return;
+    _dgN++;
+    if(x.rv && x.rv.next){
+      _dgRv++;
+      if(x.rv.next <= _dgEnd){ _dgDue++; if(x.rv.next < _dgStart) _dgOver++; }
+      else if(x.rv.next <= _dgEnd + 7 * 86400000) _dgSoon++;
+    }
+  });
+  var _dgLine = '词表 ' + _dgN + ' 词 · 有复习记录 ' + _dgRv + ' · 今天到期 ' + _dgDue
+    + (_dgOver ? '（其中逾期 ' + _dgOver + '）' : '') + ' · 7 天内 ' + _dgSoon;
   h += '<div class="statcard"><div class="card-t">复习计划（每日可调）</div>'
+     + '<div style="font-size:calc(12*var(--S));color:#999;line-height:1.7;margin-bottom:calc(6*var(--S));">' + _dgLine + '</div>'
      + '<div style="font-size:calc(22*var(--S));color:#888;line-height:1.7;margin-bottom:calc(14*var(--S));">'
      + '到期复习词会按「逾期越久越靠前」排队；每日上限到了会自动停，剩下的留到明天。</div>'
      + '<div class="strow"><span>每日新词数</span><b id="newGoalVal">' + (S.newGoal == null ? 20 : S.newGoal) + '</b></div>'
      + '<input type="range" min="0" max="60" step="5" value="' + (S.newGoal == null ? 20 : S.newGoal) + '" oninput="setGoal(\'new\', this.value)" style="width:100%;">'
-     + '<div class="strow" style="margin-top:calc(14*var(--S));"><span>每日复习数</span><b id="revGoalVal">' + (S.revGoal == null ? 100 : S.revGoal) + '</b></div>'
+     + '<div class="strow" style="margin-top:calc(14*var(--S));"><span>每日复习数（0=不限）</span><b id="revGoalVal">' + (S.revGoal ? S.revGoal : '不限') + '</b></div>'
      + '<input type="range" min="0" max="300" step="10" value="' + (S.revGoal == null ? 100 : S.revGoal) + '" oninput="setGoal(\'rev\', this.value)" style="width:100%;">'
      + '<div class="strow" style="margin-top:calc(14*var(--S));"><span>目标保留率（越高复习越勤）</span><b id="retainVal">' + Math.round((S.retain == null ? 0.9 : S.retain) * 100) + '%</b></div>'
      + '<input type="range" min="80" max="95" step="5" value="' + Math.round((S.retain == null ? 0.9 : S.retain) * 100) + '" oninput="setGoal(\'ret\', this.value)" style="width:100%;">'
@@ -5399,6 +5457,10 @@ function renderStats(){
      + '同名单词自动跳过，不会覆盖已有进度。</div>'
      + '<input type="file" id="csvFile" style="display:none;" onchange="importCsv(this)">'
      + '<button class="btn" style="width:100%;" onclick="document.getElementById(\'csvFile\').click()">导入 CSV / TXT 词表</button>'
+     + (_dupN > 0
+          ? '<div style="margin-top:calc(14*var(--S));padding:calc(12*var(--S));border-radius:calc(10*var(--S));background:#FFF4E5;color:#B26A00;font-size:calc(20*var(--S));line-height:1.6;">⚠️ 词表里检测到 <b>' + _dupN + '</b> 个重复单词（同一个词出现多份，会把到期数算乱）</div>'
+            + '<button class="btn" style="width:100%;margin-top:calc(10*var(--S));background:#FF8A65;" onclick="dedupeWords()">🧹 合并重复词（进度取平均）</button>'
+          : '')
      + '<div class="flex gap" style="margin-top:calc(14*var(--S));">'
      +   '<button class="btn ghost" style="flex:1;min-height:calc(76*var(--S));font-size:calc(24*var(--S));" onclick="backupNow()">💾 备份存档</button>'
      +   '<button class="btn ghost" style="flex:1;min-height:calc(76*var(--S));font-size:calc(24*var(--S));" onclick="document.getElementById(\'restoreFile\').click()">📥 恢复存档</button>'
@@ -6566,8 +6628,8 @@ function importCsv(inp){
 }
 /* 到期该复习的词 */
 function dueList(){
-  var now = Date.now();
-  var arr = S.words.filter(function(x){ return x.rv && x.rv.next && x.rv.next <= now; });
+  var de = dayEnd();                              /* ★ v9.20 按天 */
+  var arr = S.words.filter(function(x){ return x.rv && x.rv.next && x.rv.next <= de; });
   arr.sort(function(a, b){ return (a.rv.next || 0) - (b.rv.next || 0); });   /* ★ 逾期越久越靠前 */
   return arr;
 }
@@ -6590,20 +6652,21 @@ function buildReviewQueue(){
     if(!x || !x.w) return;
     if(x.rv && x.rv.next){
       if(x.learn === 'learning' || x.learn === 'relearning'){
-        if(x.rv.next <= now) learn.push(x.w);        /* 学习/重学步骤已到点 → 优先 */
+        if(x.rv.next <= dayEnd()) learn.push(x.w);   /* 学习/重学步骤已到点 → 优先 */
         return;
       }
       if(!isGrad(x)) return;
-      if(x.rv.next <= now) due.push(x.w);
+      if(x.rv.next <= dayEnd()) due.push(x.w);     /* ★ 按天：今天该复习的全进队列 */
       return;
     }
-    if(!x.learn && !(x.rv && x.rv.reps)) pool.push(x.w);   /* ★ 从没学过 → 新卡池 */
+    var _isNewW = (!x.learn || x.learn === 'unlearned');    /* ★ v9.21修复：learn='unlearned' 也是没学过 */
+    if(_isNewW && !(x.rv && x.rv.reps)) pool.push(x.w);   /* ★ 从没学过 → 新卡池 */
   });
   var T = (S.log || {})[dayKey()] || {};
   var newGoal = (S.newGoal == null) ? 20 : S.newGoal;
-  var revGoal = (S.revGoal == null) ? 100 : S.revGoal;
+  var revGoal = (S.revGoal == null) ? 0 : S.revGoal;
   var newLeft = Math.max(0, newGoal - (T.learn || 0));      /* 今日新卡剩余额度 */
-  var revLeft = Math.max(0, revGoal - (T.review || 0));     /* 今日复习剩余额度 */
+  var revLeft = (revGoal > 0) ? Math.max(0, revGoal - (T.review || 0)) : 999999;     /* 今日复习剩余额度 */
   pool = shuffle(pool.slice());                            /* Anki 默认新卡随机顺序 */
   var pickNew = pool.slice(0, newLeft);
   var pickRev = learn.slice();                             /* 学习步骤中的卡不占复习额度 */
@@ -6633,7 +6696,7 @@ function startReview(){
       var tip = nx && nx.rv.next > Date.now()
         ? '最近的 ' + Math.max(1, Math.round((nx.rv.next - Date.now()) / 3600000)) + ' 小时后到期'
         : '还有词在学习中';
-      var _cap = Math.max(1, S.revGoal || 100);
+      var _cap = (S.revGoal > 0) ? Math.max(1, S.revGoal) : learned.length;   /* 0 = 不限 */
       var _pick = learned.slice(0, _cap);
       showConfirm('当前没有到期的复习词（' + tip + '）。按复习目标提前复习 ' + _pick.length + ' 个词？', function(){
         rvStart(_pick.map(function(x){ return x.w; }));
@@ -6650,34 +6713,42 @@ function startReview(){
 /* ============ ★ v3 队列：忘了 → 回队尾（不再插到前面几张） ============ */
 function rvRelearn(w){
   if(!S.rvQueue) S.rvQueue = [];
-  /* ★ v9.13（对齐 Anki）：不设轮次上限，答错的卡一律回队尾，直到清光 */
-  S.rvQueue.push(w);
+  if(!S.rvCnt) S.rvCnt = {};
+  var n = (S.rvCnt[w] || 0);
+  var LIM = (S.rlMax == null) ? 9 : (S.rlMax <= 0 ? 99 : S.rlMax);   /* ★ v9.22：默认滚到答对为止 */
+  if(n < LIM && S.rvQueue.length){
+    S.rvQueue.push(w);                            /* ★ 压到队尾 */
+  }else{
+    if(!S.rvDefer) S.rvDefer = [];
+    if(S.rvDefer.indexOf(w) < 0) S.rvDefer.push(w);   /* 超上限 → 留给下一次（10 分钟到期） */
+  }
 }
 /* 取下一张：跳过「本轮答错过、10 分钟学习步骤还没到」的卡 */
 function rvPickNext(){
   var q = S.rvQueue || [];
   if(!q.length) return false;
-  var now = Date.now(), guard = q.length;
+  var now = Date.now(), guard = q.length * 2;
+  /* ★ v9.22：本轮答错过的卡，学习步骤一到就提到队首，不再排到整轮最后 */
+  if(S.rvCnt){
+    for(var _i = 1; _i < q.length; _i++){
+      var _wi = q[_i];
+      if(!S.rvCnt[_wi]) continue;
+      var _xi = S.words.filter(function(o){ return o.w === _wi; })[0];
+      if(_xi && _xi.rv && _xi.rv.due && _xi.rv.due <= now){
+        q.unshift(q.splice(_i, 1)[0]);
+        return true;
+      }
+    }
+  }
   while(guard-- > 0 && q.length){
     var w = q[0];
     var x = S.words.filter(function(o){ return o.w === w; })[0];
     var rv = x && x.rv;
     var touched = S.rvCnt && S.rvCnt[w];
     if(rv && touched && rv.due && rv.due > now + 3000){
-      q.push(q.shift());                          /* 学习步骤没到 → 挪到队尾，先考别的 */
+      q.push(q.shift());                          /* 学习步骤没到 → 挪到队尾 */
       continue;
     }
-    return true;
-  }
-  /* ★ v9.14：其他词都过完了，只剩还没到点的卡 → 不管到期没有，直接出（一次性清完） */
-  if(q.length){
-    var best = 0, bd = Infinity;
-    for(var i = 0; i < q.length; i++){
-      var _x = S.words.filter(function(o){ return o.w === q[i]; })[0];
-      var _d = (_x && _x.rv && _x.rv.due) || 0;
-      if(_d && _d < bd){ bd = _d; best = i; }
-    }
-    if(best > 0){ var _w = q.splice(best, 1)[0]; q.unshift(_w); }
     return true;
   }
   return false;
@@ -6685,7 +6756,6 @@ function rvPickNext(){
 
 /* 进入复习界面 */
 function rvStart(words){
-  if(window.__rvTimer){ clearTimeout(window.__rvTimer); window.__rvTimer = null; }
   S.rvQueue = shuffle(words.slice());
   S.rvGood = 0; S.rvBad = 0; S.rvHard = 0; S.rvEasy = 0; S.rvViewed = 0;
   S.rvPrev = null;   /* v8.6需求2：新一轮不显示上一词 */
@@ -6726,7 +6796,7 @@ function rvPrevSet(sel){
   var _tip;
   if(sel === 1){
     _tip = '😵「' + p.w + '」已打回队列，稍后再考'
-         + (_st > 0 && x.rv ? '（稳定度 ' + _st.toFixed(1) + ' → ' + x.rv.S.toFixed(1) + '）' : '（' + (S.stepRelearn || 10) + ' 分钟后到期）');
+         + (_st > 0 && x.rv ? '（稳定度 ' + _st.toFixed(1) + ' → ' + x.rv.S.toFixed(1) + '）' : '（' + (S.stepRelearn || 3) + ' 分钟后到期）');
   }else{
     _tip = '🤔「' + p.w + '」记为模糊，间隔缩短'
          + (x && x.rv ? '（下次 ' + x.rv.ivl + ' 天）' : '');
@@ -6738,7 +6808,7 @@ function rvPrevSet(sel){
 function renderReview(){
   var q = S.rvQueue || [];
   if(q.length && !rvPickNext()){
-    /* ★ v9.14：只剩未到点的卡也直接出，不再倒计时等待 */
+    /* 剩下的卡都还在 10 分钟学习步骤里 → 本轮结束，留到到期再考 */
     S.rvDefer = q.slice();
     q.length = 0; S.rvQueue = q;
   }
@@ -6751,8 +6821,12 @@ function renderReview(){
   S.rvViewed = 0;
   $('rvHint').classList.remove('hide');
   var _T0 = (S.log || {})[dayKey()] || {};
+  /* ★ v9.15：上限 ≠ 今天任务量。到期 60 就写 60，别把「上限 290」当成任务量 */
+  var _rvDone = _T0.review || 0;
+  var _rvCapTxt = '不限';
+  if(S.revGoal > 0){ _rvCapTxt = Math.min(S.revGoal, _rvDone + q.length); }
   $('rvProg').textContent = '剩 ' + q.length + ' 词 · 新 ' + (_T0.learn || 0) + '/' + (S.newGoal == null ? 20 : S.newGoal)
-    + ' · 复习 ' + (_T0.review || 0) + '/' + (S.revGoal == null ? 100 : S.revGoal);
+    + ' · 复习 ' + _rvDone + '/' + _rvCapTxt;
   try{ rvUpdateBtns(); }catch(e){}
   $('rvStat').textContent = '😀 ' + (S.rvGood || 0) + ' · 🤔 ' + (S.rvHard || 0) + ' · 😵 ' + (S.rvBad || 0) + (S.rvEasy ? ' · ⚡ ' + S.rvEasy : '');
   /* v8.6需求2：上一词回顾（单词 + 释义 + 忘记/模糊） */
@@ -6808,7 +6882,7 @@ function reviewAns(grade){
     if(x){
       var _isLrn = (wasNew || x.learn === 'learning');
       /* ★ v3 learning steps：新卡错 → 1 分钟；复习卡错 → 10 分钟重学 */
-      var _againMin = _isLrn ? (S.stepAgain || 1) : (S.stepRelearn || 10);
+      var _againMin = _isLrn ? (S.stepAgain || 1) : (S.stepRelearn || 3);
       x.learn = _isLrn ? 'learning' : 'relearning';
       ankiGrade(x, 'again');
       if(x.rv){ x.rv.due = Date.now() + _againMin * 60000; x.rv.next = x.rv.due; }
@@ -6852,13 +6926,12 @@ function reviewExit(){
 
 /* 全部清完 */
 function rvFinish(){
-  if(window.__rvTimer){ clearTimeout(window.__rvTimer); window.__rvTimer = null; }
   var g = S.rvGood || 0, hd = S.rvHard || 0, b = S.rvBad || 0, ez = S.rvEasy || 0;
   S.rvQueue = [];
   save();
   var _df = (S.rvDefer || []).length;
   toast('🎉 本轮复习完成！😀 ' + g + ' · 🤔 ' + hd + ' · 😵 ' + b + (ez ? ' · ⚡ ' + ez : '')
-        + (_df ? '\n另有 ' + _df + ' 个词 ' + (S.stepRelearn || 10) + ' 分钟后可再考（点「开始复习」即可）' : ''), 3800);
+        + (_df ? '\n另有 ' + _df + ' 个词 ' + (S.stepRelearn || 3) + ' 分钟后可再考（点「开始复习」即可）' : ''), 3800);
   S.rvDefer = [];
   setTimeout(function(){ go('home'); }, 900);
 }
@@ -7153,6 +7226,141 @@ function switchTo3500(name){
 }
 
 /* ==================================================
+   v8.7 词库合并：两本（或多本）合成一本，进度一起带过去
+   ———— 不改动原来的任何一本，随时能切回去    ————
+   ================================================== */
+var _mergeSrcs = [];
+function _srcWords(name){
+  if(!name) return [];
+  if(name.indexOf('【当前】') === 0) return S.words || [];
+  if(name.indexOf('高考3500') >= 0){
+    var g = (typeof GS3500 !== 'undefined' && GS3500) ? GS3500 : [];
+    return g.map(function(o, i){ return { w: o[0], m: o[2] || '', ph: o[1] || '', group: Math.floor(i / 5) }; });
+  }
+  if(_isAnkiBook(name)) return _loadBook(name) || [];
+  return [];
+}
+function _learnRank(y){ return (y.learn === 'learned') ? 3 : ((y.learn === 'learning' || y.learn === 'relearning') ? 2 : 1); }
+/* ★ v9.20：两份进度取平均（S/D/ivl 按复习次数加权，到期日取较早，避免推迟该复习的词） */
+function _avgRv(a, b){
+  a = a || {}; b = b || {};
+  var ra = Math.max(1, a.reps || 1), rb = Math.max(1, b.reps || 1), W = ra + rb;
+  var nS = ((a.S || 1) * ra + (b.S || 1) * rb) / W;
+  var nD = ((a.D || 5) * ra + (b.D || 5) * rb) / W;
+  var nI = ((a.ivl || 0) * ra + (b.ivl || 0) * rb) / W;
+  var d1 = a.next || a.due || 0, d2 = b.next || b.due || 0;
+  var nDue;
+  if(d1 && d2){
+    /* ★ v9.20：到期日也取平均（对齐到天），不再强行取较早那份 */
+    nDue = Math.max(d1, d2);   /* ★v9.20 到期日取较晚的：今天+明天→明天，不会把明天的词提前到今天 */
+  } else {
+    nDue = d1 || d2 || Date.now();
+  }
+  var e1 = a.ef || 2.5, e2 = b.ef || 2.5;
+  return {
+    S: Math.round(nS * 10000) / 10000,
+    D: Math.round(Math.min(10, Math.max(1, nD)) * 100) / 100,
+    S0: Math.max(a.S0 || 0, b.S0 || 0) || Math.round(nS * 10000) / 10000,
+    reps: Math.round((ra + rb) / 2),
+    lapses: Math.round(((a.lapses || 0) + (b.lapses || 0)) / 2),
+    ivl: Math.max(1, Math.round(nI)),
+    due: nDue,
+    next: nDue,
+    last: Math.max(a.last || 0, b.last || 0),
+    ef: Math.round(((e1 + e2) / 2) * 1000) / 1000,
+    stage: Math.max(a.stage || 1, b.stage || 1),
+    src: 'merge'
+  };
+}
+function _rankPre(p){ return p === 'known' ? 2 : (p === 'unknown' ? 1 : 0); }
+function _mergeWordArrays(arrs){
+  var out = [], map = {};
+  arrs.forEach(function(arr){
+    (arr || []).forEach(function(x){
+      if(!x || !x.w) return;
+      var k = String(x.w).toLowerCase();
+      var old = map[k];
+      if(!old){
+        /* ★ v9.20：先克隆再融合，绝不改入参对象（重复调用不会二次平均） */
+        var cp = {};
+        for(var kk in x){ if(Object.prototype.hasOwnProperty.call(x, kk)) cp[kk] = x[kk]; }
+        if(cp.rv){
+          var r0 = cp.rv;
+          cp.rv = { S:r0.S, D:r0.D, S0:r0.S0, reps:r0.reps, lapses:r0.lapses, ivl:r0.ivl,
+                    due:r0.due, next:r0.next, last:r0.last, ef:r0.ef, stage:r0.stage, src:r0.src };
+        }
+        map[k] = cp; out.push(cp); return;
+      }
+      if(!old.m && x.m) old.m = x.m;
+      if(!old.ph && x.ph) old.ph = x.ph;
+      if(_learnRank(x) > _learnRank(old)){ old.learn = x.learn; }
+      if(x.pre && _rankPre(x.pre) > _rankPre(old.pre)) old.pre = x.pre;
+      if(x.post != null && old.post == null) old.post = x.post;
+      /* ★ v9.20：同一个词两份 → 进度取平均；只有一边有进度 → 直接用 */
+      if(x.rv){
+        if(!old.rv){ old.rv = x.rv; old.learn = 'learned'; }
+        else { old.rv = _avgRv(old.rv, x.rv); old.learn = 'learned'; }
+      }
+    });
+  });
+  return out;
+}
+function mergeOpen(){
+  var cur = S.vocab || ((typeof VOCABS !== 'undefined' && VOCABS[0]) || '');
+  var srcs = [];
+  if(cur.indexOf('高考3500') < 0 && typeof GS3500 !== 'undefined' && GS3500 && GS3500.length) srcs.push('🔥高考3500（高频优先）');
+  srcs.push('【当前】' + cur);
+  (S.ankiBooks || []).forEach(function(n){ if(n !== cur && srcs.indexOf(n) < 0) srcs.push(n); });
+  _mergeSrcs = srcs;
+  var box = $('mergeSrcBox');
+  if(!box) return;
+  var h = '<div style="font-size:calc(20*var(--S));color:#666;line-height:1.6;margin-bottom:calc(10*var(--S));">勾选 2 本以上，合成一本新的。原来的词库一个都不动，以后还能切回去。</div>';
+  if(srcs.length < 2){
+    h += '<div style="font-size:calc(21*var(--S));color:#999;padding:calc(14*var(--S)) 0;">只有一本词库可以选。先去「从 Anki 导入词库」导入一本，就能合并了。</div>';
+  } else {
+    srcs.forEach(function(n, i){
+      h += '<label style="display:flex;align-items:center;gap:calc(12*var(--S));padding:calc(10*var(--S)) 0;border-bottom:1px solid #EEE;font-size:calc(21*var(--S));">'
+         + '<input type="checkbox" class="mgsrc" data-i="' + i + '" style="width:calc(34*var(--S));height:calc(34*var(--S));">'
+         + '<span>' + n + '</span></label>';
+    });
+  }
+  box.innerHTML = h;
+  var nm = $('mergeName'); if(nm) nm.value = '';
+  showMask('m-merge');
+}
+function mergeDo(){
+  var picks = [];
+  var cbs = document.querySelectorAll('.mgsrc');
+  for(var i = 0; i < cbs.length; i++){ if(cbs[i].checked) picks.push(_mergeSrcs[+cbs[i].getAttribute('data-i')]); }
+  if(picks.length < 2){ toast('至少勾选 2 本词库'); return; }
+  var arrs = picks.map(function(n){ return _srcWords(n); });
+  var total0 = 0; arrs.forEach(function(a){ total0 += a.length; });
+  if(!total0){ toast('选中的词库没有词'); return; }
+  var merged = _mergeWordArrays(arrs);
+  var nmEl = $('mergeName');
+  var name = (nmEl && nmEl.value ? nmEl.value : '').trim();
+  if(!name) name = '🔗合集（' + picks.length + '本·' + merged.length + '词）';
+  S.ankiBooks = S.ankiBooks || [];
+  var base = name, n2 = 2;
+  while(_isAnkiBook(name) || name === S.vocab){ name = base + ' ' + (n2++); }
+  if(!_saveBook(name, merged)){
+    toast('词库太大，浏览器存不下（约 ' + Math.round(JSON.stringify(merged).length / 1048576 * 10) / 10 + ' MB）。建议只合并两本小一点的。', 5000);
+    return;
+  }
+  merged.forEach(function(x, i){ x.group = Math.floor(i / 5); });   /* ★ v9.20：合并后按 5 词重新分组 */
+  S.ankiBooks.push(name);
+  S.words = merged;
+  S.vocab = name;
+  _resetRounds();
+  save();
+  hideMask('m-merge');
+  hideMask('m-vocab');
+  toast('已合并：' + total0 + ' → ' + merged.length + ' 词（去重 ' + (total0 - merged.length) + '）', 5000);
+  try{ renderNine(); }catch(e){}
+  try{ renderVocabName(); }catch(e){}
+}
+
+/* ==================================================
    启动
    ================================================== */
 function initApp(){
@@ -7184,7 +7392,7 @@ function initApp(){
   try{
     if((S.screen || 'home') !== 'home'){ history.pushState({ screen: S.screen }, '', '#' + S.screen); }
   }catch(e){}
-  showMask('m-vocab');
+  /* ★ v8.9：启动时不再强制弹「请选择词库」（它把首页的「开始复习」挡住了） */
 
   /* S8：把「21天抗遗忘 / 开始复习」两个按钮绑到记忆曲线复习 */
   setTimeout(bindReviewBtns, 0);
@@ -7201,14 +7409,33 @@ function bindReviewBtns(){
       el.setAttribute('onclick', 'startFinalCheck()');
       continue;
     }
-    if(t === '21天抗遗忘' || t === '开始复习'){
+    if(/^开始复习/.test(t)){
+      /* ★ v9.14：把「今天到期多少个」直接写在按钮上 */
+      var _dueN = 0;
+      try{
+        if(S.rvQueue && S.rvQueue.length){ _dueN = S.rvQueue.length; }
+        else{ _dueN = buildReviewQueue().length; }
+      }catch(e){ _dueN = 0; }
+      if(_dueN > 0){ el.textContent = '开始复习 · 到期 ' + _dueN + ' 词'; }
       el.setAttribute('onclick', 'startReview()');
+      el.style.background = '#0FA5A2';
+      el.style.color = '#fff';
+      continue;
+    }
+    /* ★ v8.9：「21天抗遗忘」改成看遗忘曲线，不再和「开始复习」重复 */
+    if(t === '21天抗遗忘' || t === '📈 21天抗遗忘曲线' || t === '21天抗遗忘曲线'){
+      el.setAttribute('onclick', 'goStatsCurve()');
       el.style.background = '#0FA5A2';
       el.style.color = '#fff';
     }
   }
 }
 
+/* ★ v8.9：首页「21天抗遗忘」→ 打开学习统计的遗忘曲线 */
+function goStatsCurve(){
+  S.statsTab = 'curve';
+  go('stats');
+}
 /* ==================================================
    ★语法训练模块（S10）：FREE零基础笔记提炼的21个语法点
    选点 → AI出新题（DeepSeek）→ 混合刷题 → 错题回顾   ================================================== */
@@ -8054,6 +8281,61 @@ function _resetRounds(){
   S.rvPrev = null;
 }
 
+/* ★ v9.20：当前词表自身去重——同名多份合并，进度取平均（解决「同一批词被导进来两次」） */
+function dedupeWords(){
+  var arr = S.words || [];
+  var before = arr.length;
+  var merged = _mergeWordArrays([arr]);
+  var dup = before - merged.length;
+  if(dup <= 0){ toast('没有重复单词，不用合并'); return; }
+  if(!confirm('检测到 ' + dup + ' 个重复单词。\n\n合并后：' + before + ' → ' + merged.length + ' 词\n· 同一个词的多份进度 → 取平均\n· 独有的词 → 原样保留\n· 到期日 → 取最早的那个（不推迟复习）\n\n建议先点「💾 备份存档」，合并后无法撤销。')) return;
+  merged.forEach(function(x, i){ x.group = Math.floor(i / 5); });
+  S.words = merged;
+  try{
+    if(S.vocab && _isAnkiBook(S.vocab)){
+      if(!_saveBook(S.vocab, merged)) toast('词库太大没写回卡包，已只存主存档', 4000);
+    }
+  }catch(e){}
+  _resetRounds();
+  save();
+  toast('✅ 已合并：' + before + ' → ' + merged.length + ' 词（去掉 ' + dup + ' 个重复）', 5000);
+  try{ if(typeof renderStats === 'function') renderStats(); else go('stats'); }catch(e){}
+  try{ renderNine(); }catch(e){}
+  try{ renderVocabName(); }catch(e){}
+}
+/* ★ v9.20：删掉一本文库（释放 localStorage，防止多本撑爆 5MB 上限） */
+function delBook(n){
+  n = String(n || '');
+  if(!n) return;
+  var isCur = (n === S.vocab);
+  var others = (S.ankiBooks || []).filter(function(x){ return x && x !== n; });
+  if(isCur && !others.length){
+    toast('这是最后一个卡包，删掉就没词可学了', 4000); return;
+  }
+  if(!confirm('删除卡包「' + n + '」？\n\n· 里面的单词和进度会一起删掉\n· 无法撤销（有备份存档才能还原）' + (isCur ? '\n· 这是当前正在用的卡包，删完会自动切到别的卡包' : ''))) return;
+  try{ localStorage.removeItem(_bookKey(n)); }catch(e){}
+  S.ankiBooks = others;
+  if(isCur){
+    var nx = others[0];
+    try{ switchToAnkiBook(nx); }catch(e){}
+    toast('已删除「' + n + '」，已切换到「' + nx + '」', 4500);
+  } else {
+    toast('已删除「' + n + '」', 3500);
+  }
+  save();
+  try{ if(typeof renderStats === 'function') renderStats(); else go('stats'); }catch(e){}
+  try{ renderVocabName(); }catch(e){}
+}
+/* ★ v9.0：卡包名默认取文件名（去掉扩展名），保证不同包各自独立 */
+function _bookNameFromFile(fn){
+  var n = String(fn || '');
+  n = n.replace(/^.*[\\\/]/, '');                 /* 去路径 */
+  n = n.replace(/\.(apkg|colpkg|txt|csv|tsv)$/i, ''); /* 去扩展名 */
+  n = n.replace(/\s+/g, ' ').trim();
+  if(!n) n = 'Anki词库';
+  if(n.length > 30) n = n.slice(0, 30);
+  return n;
+}
 /* ---------- 弹窗 ---------- */
 function openAnkiImport(){
   _migrateAnkiBooks();
@@ -8075,6 +8357,7 @@ function ankiFileChosen(ev){
   if(!file) return;
   var fname = file.name || '';
   var p = $('ankiPreview');
+  var _ib0 = $('ankiBookName'); if(_ib0) _ib0.value = _bookNameFromFile(fname);
   /* ★ 每次选文件先清掉上次解析的进度，避免 .txt 导入误用上一份 .apkg 的进度 */
   _ankiProg = null; _ankiProgErr = '';
   if(/\.(apkg|colpkg)$/i.test(fname)){
@@ -8210,6 +8493,7 @@ function _finishAnkiRows(rows, bookName, p){
     return;
   }
   _ankiBookName = bookName || '';
+  var _ib1 = $('ankiBookName'); if(_ib1 && _ankiBookName) _ib1.value = _ankiBookName;
   _ankiRows = rows;
   var _showName = _ankiBookName || ((S.ankiBooks && S.ankiBooks.length === 1) ? S.ankiBooks[0] : 'Anki词库');
   var old = _loadBook(_showName) || [];
@@ -8250,11 +8534,10 @@ function parseAnkiText(txt){
 function ankiDoImport(){
   if(!_ankiRows || !_ankiRows.length){ toast('还没有可导入的词'); return; }
   var rows = _ankiRows;
-  var bookName = _ankiBookName || '';
-  if(!bookName){
-    var _books = S.ankiBooks || [];
-    bookName = (_books.length === 1) ? _books[0] : 'Anki词库';
-  }
+  var _ib2 = $('ankiBookName');
+  var bookName = (_ib2 && _ib2.value ? String(_ib2.value) : '').trim() || _ankiBookName || '';
+  /* ★ v9.0：不再「只有一本时并进那一本」——那会让第二个包永远没有自己的卡包 */
+  if(!bookName) bookName = 'Anki词库';
   var oldList = _loadBook(bookName) || [];
   /* ★ 正在用这本词库时，内存里的才是最新进度（含今天刚学的） */
   if(S.vocab === bookName && S.words && S.words.length) oldList = S.words;
@@ -8981,6 +9264,22 @@ function autoPullOnce(){
     }
   }).catch(function(){});
 }
+
+/* ---------- v9.21：从 URL 注入同步配置（iPad 桌面书签免输入） ---------- */
+(function(){
+  try{
+    var h = String(location.hash || '');
+    if(!h || h.length < 3) return;
+    var mt = /(?:^|[#&])t=([^&]+)/.exec(h);
+    var mg = /(?:^|[#&])g=([^&]+)/.exec(h);
+    if(!mt && !mg) return;
+    var c0 = conf();
+    if(mt) c0.token = decodeURIComponent(mt[1]);
+    if(mg) c0.gistId = decodeURIComponent(mg[1]);
+    c0.auto = true;
+    setConf(c0);
+  }catch(e){}
+})();
 
 /* ---------- 导出到全局 ---------- */
 window.openSync = openSync;
