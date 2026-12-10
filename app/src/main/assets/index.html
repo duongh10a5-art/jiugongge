@@ -420,7 +420,7 @@ button,.btn,.wcard,.cutrow,.ball,.row,.vrow{touch-action:manipulation;}
 .daily-lv{display:inline-block;padding:calc(4*var(--S)) calc(14*var(--S));border-radius:calc(12*var(--S));margin-left:calc(12*var(--S));font-size:calc(22*var(--S));}
 </style>
 </head>
-<body><div id="verTag" style="position:fixed;right:6px;bottom:1px;font-size:11px;line-height:1;color:rgba(0,0,0,.22);z-index:0;pointer-events:none;">v9.20</div>
+<body><div id="verTag" style="position:fixed;right:6px;bottom:1px;font-size:11px;line-height:1;color:rgba(0,0,0,.22);z-index:0;pointer-events:none;">v9.27</div>
 <div id="app">
 
   <!-- 顶部窗口栏（录像里有；真机 App 模式隐藏） -->
@@ -6717,14 +6717,15 @@ function startReview(){
       if(x.rv && x.rv.next && (!nx || x.rv.next < nx.rv.next)) nx = x;
     });
     if(learned.length){
-      var tip = nx && nx.rv.next > Date.now()
-        ? '最近的 ' + Math.max(1, Math.round((nx.rv.next - Date.now()) / 3600000)) + ' 小时后到期'
-        : '还有词在学习中';
-      var _cap = (S.revGoal > 0) ? Math.max(1, S.revGoal) : learned.length;   /* 0 = 不限 */
-      var _pick = learned.slice(0, _cap);
-      showConfirm('当前没有到期的复习词（' + tip + '）。按复习目标提前复习 ' + _pick.length + ' 个词？', function(){
-        rvStart(_pick.map(function(x){ return x.w; }));
-      });
+      /* ★ v9.26：今天已过关的卡绝不再当“提前复习”发出来（否则会被误当第二天重复） */
+      var _dueAll = S.words.filter(isDue).length;
+      if(_dueAll > 0){
+        toast('今天的复习额度已用完（还有 ' + _dueAll + ' 个词排队，明天继续）', 3000);
+      }else{
+        var _mins = (nx && nx.rv && nx.rv.next) ? Math.max(1, Math.round((nx.rv.next - Date.now()) / 60000)) : 0;
+        var _tip2 = _mins >= 60 ? (Math.round(_mins / 60) + ' 小时后') : (_mins + ' 分钟后');
+        toast('今天的复习已经清空了 ✔ 最近的词约 ' + _tip2 + '到期', 3000);
+      }
     }else{
       toast('还没有学过的单词，先去 START 学习吧', 2400);
     }
@@ -6769,13 +6770,17 @@ function rvPickNext(){
     var x = S.words.filter(function(o){ return o.w === w; })[0];
     var rv = x && x.rv;
     var touched = S.rvCnt && S.rvCnt[w];
-    if(rv && touched && rv.due && rv.due > now + 3000){
+    if(rv && rv.due && rv.due > now + 3000){
       q.push(q.shift());                          /* 学习步骤没到 → 挪到队尾 */
       continue;
     }
     return true;
   }
-  /* v9.23: tiba: remaining all not-due -> force earliest */
+  /* ★ v9.27：只有“本轮答错过的卡”才允许提前强制出；开局就在等待期的卡一律等到点 */
+  var _allT = true;
+  for(var _t = 0; _t < q.length; _t++){ if(!(S.rvCnt && S.rvCnt[q[_t]])){ _allT = false; break; } }
+  if(q.length && !_allT) return false;
+  /* v9.23: remaining all not-due -> force earliest */
   if(q.length){
     var _bi = 0, _bd = Infinity;
     for(var _k = 0; _k < q.length; _k++){
