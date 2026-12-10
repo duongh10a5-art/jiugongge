@@ -4719,6 +4719,13 @@ function todayRvWords(){
 }
 function copyTodayWords(){
   var arr = todayRvWords();
+  if(arr.length){
+    arr = arr.slice().sort(function(a, b){
+      var sa = (a.rv && a.rv.S) || 0, sb = (b.rv && b.rv.S) || 0;
+      if(sb !== sa) return sb - sa;
+      return ((b.rv && b.rv.reps) || 0) - ((a.rv && a.rv.reps) || 0);
+    });
+  }
   if(!arr.length) arr = allDueWords();
   if(!arr.length){
     arr = S.words.filter(function(x){ return x.learn === 'learning' || (x.rv && x.rv.reps); });
@@ -6768,6 +6775,17 @@ function rvPickNext(){
     }
     return true;
   }
+  /* v9.23: tiba: remaining all not-due -> force earliest */
+  if(q.length){
+    var _bi = 0, _bd = Infinity;
+    for(var _k = 0; _k < q.length; _k++){
+      var _x3 = S.words.filter(function(o){ return o.w === q[_k]; })[0];
+      var _d3 = (_x3 && _x3.rv && _x3.rv.due) ? _x3.rv.due : 0;
+      if(_d3 < _bd){ _bd = _d3; _bi = _k; }
+    }
+    q.unshift(q.splice(_bi, 1)[0]);
+    return true;
+  }
   return false;
 }
 
@@ -6794,6 +6812,9 @@ function rvPrevSet(sel){
       if(!S.rvQueue) S.rvQueue = [];
       var _ex = S.rvQueue.indexOf(p.w);
       if(_ex >= 0) S.rvQueue.splice(_ex, 1);
+      S.rvCnt = S.rvCnt || {};
+      S.rvCnt[p.w] = (S.rvCnt[p.w] || 0) + 1;
+      if(x.rv){ x.rv.due = Date.now() + (S.stepRelearn || 3) * 60000; x.rv.next = x.rv.due; }
       rvRelearn(p.w);
     }else if(sel === 2 && x.rv){
       /* ★ 模糊 → 真惩罚：稳定度打折、难度上调、间隔缩一半，立刻生效 */
@@ -6826,7 +6847,7 @@ function renderReview(){
   var q = S.rvQueue || [];
   if(q.length && !rvPickNext()){
     /* 剩下的卡都还在 10 分钟学习步骤里 → 本轮结束，留到到期再考 */
-    S.rvDefer = q.slice();
+    S.rvDefer = (S.rvDefer || []).concat(q.slice());
     q.length = 0; S.rvQueue = q;
   }
   if(!q.length){ rvFinish(); return; }
@@ -6842,7 +6863,10 @@ function renderReview(){
   var _rvDone = _T0.review || 0;
   var _rvCapTxt = '不限';
   if(S.revGoal > 0){ _rvCapTxt = Math.min(S.revGoal, _rvDone + q.length); }
-  $('rvProg').textContent = '剩 ' + q.length + ' 词 · 新 ' + (_T0.learn || 0) + '/' + (S.newGoal == null ? 20 : S.newGoal)
+  var _reN = 0;
+  for(var _ki = 0; _ki < q.length; _ki++){ if(S.rvCnt && S.rvCnt[q[_ki]]) _reN++; }
+  _reN += (S.rvDefer || []).length;
+  $('rvProg').textContent = '剩 ' + q.length + ' 词' + (_reN > 0 ? ' · 待重背 ' + _reN : '') + ' · 新 ' + (_T0.learn || 0) + '/' + (S.newGoal == null ? 20 : S.newGoal)
     + ' · 复习 ' + _rvDone + '/' + _rvCapTxt;
   try{ rvUpdateBtns(); }catch(e){}
   $('rvStat').textContent = '😀 ' + (S.rvGood || 0) + ' · 🤔 ' + (S.rvHard || 0) + ' · 😵 ' + (S.rvBad || 0) + (S.rvEasy ? ' · ⚡ ' + S.rvEasy : '');
